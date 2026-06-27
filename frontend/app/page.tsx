@@ -6,7 +6,7 @@ import { Activity, Clock3, Gauge, Mic, PhoneCall, UsersRound, Wrench } from "luc
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ApiError, api, wsBase } from "@/lib/api";
 import type { CallSession, MonitorEvent, Transcript } from "@/lib/types";
-import { formatDuration } from "@/lib/utils";
+import { formatDuration, parseApiDate } from "@/lib/utils";
 import { useCallStore } from "@/store/call-store";
 import { CallControls } from "@/components/call-controls";
 import { Metric } from "@/components/metric";
@@ -21,8 +21,8 @@ function useElapsed(call: CallSession | null) {
     return () => window.clearInterval(id);
   }, []);
   if (!call) return 0;
-  const end = call.ended_at ? new Date(call.ended_at).getTime() : now;
-  return Math.max(0, Math.floor((end - new Date(call.started_at).getTime()) / 1000));
+  const end = call.ended_at ? parseApiDate(call.ended_at).getTime() : now;
+  return Math.max(0, Math.floor((end - parseApiDate(call.started_at).getTime()) / 1000));
 }
 
 export default function MonitorPage() {
@@ -224,7 +224,12 @@ export default function MonitorPage() {
               <UsersRound size={18} className="text-slate-400" />
             </div>
             <div className="space-y-2 text-sm text-slate-300">
-              <div className="flex justify-between"><span>Caller</span><StatusBadge value={current ? "connected" : "ended"} /></div>
+              <div className="flex justify-between">
+                <span>Caller</span>
+                <StatusBadge
+                  value={current && !["ended", "transferred"].includes(current.status) ? "connected" : "ended"}
+                />
+              </div>
               <div className="flex justify-between"><span>Agent A</span><StatusBadge value={current?.agent_state ?? "ended"} /></div>
               <div className="flex justify-between"><span>Watcher</span><StatusBadge value={current?.takeover_active ? "speaking" : "listening"} /></div>
             </div>

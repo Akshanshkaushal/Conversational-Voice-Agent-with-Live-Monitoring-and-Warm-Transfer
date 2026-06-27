@@ -14,3 +14,8 @@ export function formatDuration(seconds: number) {
     .padStart(2, "0");
   return `${mins}:${secs}`;
 }
+
+export function parseApiDate(value: string) {
+  const hasTimezone = /(?:z|[+-]\d{2}:\d{2})$/i.test(value);
+  return new Date(hasTimezone ? value : `${value}Z`);
+}

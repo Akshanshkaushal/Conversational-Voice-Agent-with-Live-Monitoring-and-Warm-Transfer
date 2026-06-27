@@ -35,7 +35,9 @@ class LLMService:
                     "content": (
                         "Generate a concise post-call summary for a voice-agent call. Include "
                         "customer need, outcome, booking ID if present, transfer outcome, "
-                        "sentiment, and follow-up actions."
+                        "sentiment, and follow-up actions. Do not invent external actions. "
+                        "Only say a confirmation, message, email, SMS, callback, or transfer "
+                        "happened if it is explicitly present in the transcript or metadata."
                     ),
                 },
                 {

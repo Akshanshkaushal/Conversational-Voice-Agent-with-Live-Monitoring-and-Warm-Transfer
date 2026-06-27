@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from app.config.settings import get_settings
@@ -43,7 +44,14 @@ class TwilioTransferService:
 
         client = Client(self.settings.twilio_account_sid, self.settings.twilio_auth_token)
         callback = f"{self.settings.public_base_url}/api/twilio/voice/{call_id}"
-        call = client.calls.create(to=target, from_=self.settings.twilio_from_number, url=callback)
+        try:
+            call = client.calls.create(
+                to=target,
+                from_=self.settings.twilio_from_number,
+                url=callback,
+            )
+        except TwilioRestException as exc:
+            raise ProviderConfigurationError(f"Twilio call creation failed: {exc.msg}") from exc
         return TransferResult(
             state="dialing_human",
             summary=summary,

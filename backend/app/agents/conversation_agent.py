@@ -10,6 +10,7 @@ from app.repositories.appointments import AppointmentRepository
 from app.repositories.calls import CallRepository
 from app.services.intent import Intent, detect_intent
 from app.services.llm import LLMService
+from app.services.provider_config import ProviderConfigurationError
 from app.services.transfer import TwilioTransferService
 from app.tools.appointment_tools import AppointmentToolError, book_appointment, check_availability
 
@@ -89,7 +90,9 @@ class ConversationAgent:
         saved = self.calls.save(call)
         await self._record_event(saved, "TakeoverEnded", {"agent_state": "listening"})
         await self._speak(saved, "I'm back on the line and ready to continue helping.")
-        return saved
+        refreshed = self._require_call(call.id)
+        await self._set_state(refreshed, "listening", {"intent": refreshed.detected_intent})
+        return self._require_call(call.id)
 
     async def start_transfer(self, call_id: str, human_number: str | None = None) -> CallSession:
         call = self._require_call(call_id)
@@ -100,7 +103,15 @@ class ConversationAgent:
         call.transfer_summary = summary
         self.calls.save(call)
         await self._record_event(call, "TransferStarted", {"summary": summary})
-        result = self.transfer.start_transfer(call.id, summary, human_number)
+        try:
+            result = self.transfer.start_transfer(call.id, summary, human_number)
+        except ProviderConfigurationError:
+            call.status = "connected"
+            call.transfer_state = "failed"
+            call.active_tool = None
+            failed = self.calls.save(call)
+            await self._record_event(failed, "TransferFailed", {"summary": summary})
+            raise
         call.transfer_state = result.state
         call.active_tool = None
         saved = self.calls.save(call)

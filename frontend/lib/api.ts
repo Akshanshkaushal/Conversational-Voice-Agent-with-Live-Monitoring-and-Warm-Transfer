@@ -29,7 +29,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new ApiError(body || `Request failed: ${response.status}`, response.status);
+    let message = body || `Request failed: ${response.status}`;
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      if (typeof parsed.detail === "string") {
+        message = parsed.detail;
+      }
+    } catch {
+      message = body || `Request failed: ${response.status}`;
+    }
+    throw new ApiError(message, response.status);
   }
   return response.json() as Promise<T>;
 }
