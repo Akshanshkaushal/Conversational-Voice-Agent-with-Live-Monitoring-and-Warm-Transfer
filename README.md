@@ -143,7 +143,8 @@ OpenAI / Groq / OpenRouter:
 3. Add the matching key: `OPENAI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`.
 4. OpenAI keys are created in the OpenAI Platform project API Keys page.
 5. Groq keys are created in GroqCloud Console > API Keys.
-6. OpenRouter keys are created in OpenRouter > Settings > Keys.
+6. OpenRouter keys are created in OpenRouter > Settings > Keys. Use OpenRouter
+   model ids such as `openai/gpt-4o-mini`, not bare OpenAI model ids.
 
 Deepgram:
 

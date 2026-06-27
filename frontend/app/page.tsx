@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Clock3, Gauge, Mic, PhoneCall, UsersRound, Wrench } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, wsBase } from "@/lib/api";
+import { ApiError, api, wsBase } from "@/lib/api";
 import type { CallSession, MonitorEvent, Transcript } from "@/lib/types";
 import { formatDuration } from "@/lib/utils";
 import { useCallStore } from "@/store/call-store";
@@ -41,8 +41,19 @@ export default function MonitorPage() {
     queryFn: () => api.getCall(call!.id),
     enabled: Boolean(call?.id),
     refetchInterval: 4000,
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status === 404) && failureCount < 2,
   });
-  const current = callQuery.data ?? call;
+  const callNotFound = callQuery.error instanceof ApiError && callQuery.error.status === 404;
+  const current = callNotFound ? null : (callQuery.data ?? call);
+
+  useEffect(() => {
+    if (!callNotFound) return;
+    setActiveCall(null);
+    setLiveTranscripts([]);
+    resetEvents();
+    void queryClient.invalidateQueries({ queryKey: ["calls"] });
+  }, [callNotFound, queryClient, resetEvents, setActiveCall]);
 
   useEffect(() => {
     if (!current) return;

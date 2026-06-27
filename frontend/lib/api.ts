@@ -9,6 +9,16 @@ function loopbackBase(protocol: "http" | "ws", port: number) {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || loopbackBase("http", 8000);
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -19,7 +29,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(body || `Request failed: ${response.status}`);
+    throw new ApiError(body || `Request failed: ${response.status}`, response.status);
   }
   return response.json() as Promise<T>;
 }
