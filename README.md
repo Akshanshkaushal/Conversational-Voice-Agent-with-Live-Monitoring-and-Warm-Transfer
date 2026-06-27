@@ -104,7 +104,10 @@ OPENROUTER_API_KEY=
 LLM_PROVIDER=openai
 LLM_MODEL=gpt-5.4-mini
 DEEPGRAM_API_KEY=
-ELEVENLABS_API_KEY=
+STT_PROVIDER=deepgram
+STT_MODEL=nova-3
+TTS_PROVIDER=deepgram
+TTS_MODEL=aura-2-thalia-en
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_FROM_NUMBER=
@@ -142,11 +145,13 @@ OpenAI / Groq / OpenRouter:
 5. Groq keys are created in GroqCloud Console > API Keys.
 6. OpenRouter keys are created in OpenRouter > Settings > Keys.
 
-Deepgram and ElevenLabs:
+Deepgram:
 
-1. Deepgram: sign in to the Deepgram Console, create an API key, and set `DEEPGRAM_API_KEY`.
-2. ElevenLabs: open Developers > API Keys, create an API key, and set `ELEVENLABS_API_KEY`.
-3. Missing keys produce explicit configuration errors; provider-backed behavior is not simulated.
+1. Sign in to the Deepgram Console, create an API key, and set `DEEPGRAM_API_KEY`.
+2. Keep `STT_PROVIDER=deepgram` and `TTS_PROVIDER=deepgram`.
+3. Use `STT_MODEL=nova-3` for general transcription, or a streaming/conversational model when wiring the full LiveKit worker.
+4. Use a Deepgram Aura TTS model in `TTS_MODEL`.
+5. Missing keys produce explicit configuration errors; provider-backed behavior is not simulated.
 
 Twilio:
 
@@ -166,7 +171,7 @@ This stack is not guaranteed to be totally free end to end.
 - LiveKit Cloud has a free Build plan, but production usage can exceed free quotas.
 - Twilio trial accounts include limited trial credits and trial restrictions; production phone calls require paid Twilio usage.
 - OpenAI API usage is paid separately by model/token usage.
-- Deepgram and ElevenLabs may provide free credits or free plans, but real production usage is metered.
+- Deepgram provides both STT and TTS with free-start credits, but real production usage is metered.
 - Groq and OpenRouter availability and free-model limits depend on their current account policies.
 
 Check each provider dashboard before recording calls or running production traffic.

@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     openrouter_api_key: str = ""
     deepgram_api_key: str = ""
-    elevenlabs_api_key: str = ""
+    stt_provider: str = "deepgram"
+    stt_model: str = "nova-3"
+    tts_provider: str = "deepgram"
+    tts_model: str = "aura-2-thalia-en"
 
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
