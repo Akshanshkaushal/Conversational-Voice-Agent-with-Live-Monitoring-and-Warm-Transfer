@@ -1,0 +1,55 @@
+import type { Appointment, CallSession, MonitorEvent } from "./types";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(body || `Request failed: ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  createCall: (caller_identity = "browser-caller") =>
+    request<CallSession>("/api/calls", {
+      method: "POST",
+      body: JSON.stringify({ caller_identity }),
+    }),
+  listCalls: () => request<CallSession[]>("/api/calls"),
+  getCall: (id: string) => request<CallSession>(`/api/calls/${id}`),
+  getEvents: (id: string) => request<MonitorEvent[]>(`/api/calls/${id}/events`),
+  utterance: (id: string, text: string) =>
+    request<CallSession>(`/api/calls/${id}/utterance`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  watcherUtterance: (id: string, text: string, watcher_name = "Watcher") =>
+    request<CallSession>(`/api/calls/${id}/watcher-utterance`, {
+      method: "POST",
+      body: JSON.stringify({ text, watcher_name }),
+    }),
+  takeOver: (id: string) => request<CallSession>(`/api/calls/${id}/takeover`, { method: "POST" }),
+  returnControl: (id: string) =>
+    request<CallSession>(`/api/calls/${id}/return-control`, { method: "POST" }),
+  startTransfer: (id: string) =>
+    request<CallSession>(`/api/calls/${id}/transfer`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  acceptTransfer: (id: string) =>
+    request<CallSession>(`/api/calls/${id}/transfer/accept`, { method: "POST" }),
+  declineTransfer: (id: string) =>
+    request<CallSession>(`/api/calls/${id}/transfer/decline`, { method: "POST" }),
+  endCall: (id: string) => request<CallSession>(`/api/calls/${id}/end`, { method: "POST" }),
+  listAppointments: () => request<Appointment[]>("/api/appointments"),
+};
+
+export const wsBase = process.env.NEXT_PUBLIC_WS_BASE_URL ?? "ws://localhost:8000";
