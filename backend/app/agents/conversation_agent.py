@@ -117,7 +117,7 @@ class ConversationAgent:
         saved = self.calls.save(call)
         await self._speak(
             saved,
-            "I’m going to brief a human teammate and see if they can take over the call.",
+            "I'm going to brief a human teammate and see if they can take over the call.",
         )
         await self._record_event(
             saved,
@@ -305,7 +305,7 @@ class ConversationAgent:
             missing.append("your contact number")
         if missing:
             return "I can help with that. Please share " + ", ".join(missing) + "."
-        return "I’m listening. Would you like to book, change, cancel, or speak with a person?"
+        return "I'm listening. Would you like to book, change, cancel, or speak with a person?"
 
     def _warm_transfer_summary(self, call: CallSession) -> str:
         bits = [

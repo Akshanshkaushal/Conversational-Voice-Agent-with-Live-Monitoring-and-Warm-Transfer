@@ -19,6 +19,20 @@ export class ApiError extends Error {
   }
 }
 
+async function parseError(response: Response) {
+  const body = await response.text();
+  let message = body || `Request failed: ${response.status}`;
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") {
+      message = parsed.detail;
+    }
+  } catch {
+    message = body || `Request failed: ${response.status}`;
+  }
+  return message;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -28,19 +42,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const body = await response.text();
-    let message = body || `Request failed: ${response.status}`;
-    try {
-      const parsed = JSON.parse(body) as { detail?: unknown };
-      if (typeof parsed.detail === "string") {
-        message = parsed.detail;
-      }
-    } catch {
-      message = body || `Request failed: ${response.status}`;
-    }
-    throw new ApiError(message, response.status);
+    throw new ApiError(await parseError(response), response.status);
   }
   return response.json() as Promise<T>;
+}
+
+async function postAudio(path: string, audio: Blob, filename: string) {
+  const formData = new FormData();
+  formData.append("file", audio, filename);
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseError(response), response.status);
+  }
+  return response.json() as Promise<CallSession>;
 }
 
 export const api = {
@@ -57,26 +74,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
-  audioUtterance: async (id: string, audio: Blob) => {
-    const formData = new FormData();
-    formData.append("file", audio, "caller.webm");
-    const response = await fetch(`${API_BASE}/api/calls/${id}/audio-utterance`, {
-      method: "POST",
-      body: formData,
-    });
-    if (!response.ok) {
-      const body = await response.text();
-      let message = body || `Request failed: ${response.status}`;
-      try {
-        const parsed = JSON.parse(body) as { detail?: unknown };
-        if (typeof parsed.detail === "string") message = parsed.detail;
-      } catch {
-        message = body || `Request failed: ${response.status}`;
-      }
-      throw new ApiError(message, response.status);
-    }
-    return response.json() as Promise<CallSession>;
-  },
+  audioUtterance: (id: string, audio: Blob) =>
+    postAudio(`/api/calls/${id}/audio-utterance`, audio, "caller.webm"),
+  watcherAudioUtterance: (id: string, audio: Blob) =>
+    postAudio(`/api/calls/${id}/watcher-audio-utterance`, audio, "watcher.webm"),
   tts: async (text: string) => {
     const response = await fetch(`${API_BASE}/api/calls/tts`, {
       method: "POST",

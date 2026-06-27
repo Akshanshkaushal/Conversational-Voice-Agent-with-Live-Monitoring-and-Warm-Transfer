@@ -77,6 +77,23 @@ async def caller_audio_utterance(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.post("/{call_id}/watcher-audio-utterance", response_model=CallSessionOut)
+async def watcher_audio_utterance(
+    call_id: str,
+    db: DbSession,
+    file: Annotated[UploadFile, File(...)],
+):
+    try:
+        transcript = await SpeechService().transcribe(file)
+        return await ConversationAgent(db).watcher_say(call_id, "Watcher", transcript)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/tts")
 async def text_to_speech(payload: CallerUtterance):
     try:

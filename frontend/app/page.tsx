@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Clock3, Gauge, Mic, PhoneCall, Square, UsersRound, Wrench } from "lucide-react";
+import { Activity, Clock3, Gauge, Mic, PhoneCall, UsersRound, Wrench } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ApiError, api, wsBase } from "@/lib/api";
 import type { CallSession, MonitorEvent, Transcript } from "@/lib/types";
@@ -13,6 +13,11 @@ import { Metric } from "@/components/metric";
 import { Panel } from "@/components/panel";
 import { StatusBadge } from "@/components/status-badge";
 import { TranscriptStream } from "@/components/transcript-stream";
+
+type VoiceStatus = "idle" | "requesting" | "listening" | "processing" | "speaking" | "paused" | "error";
+
+const LISTEN_WINDOW_MS = 4500;
+const RESTART_DELAY_MS = 450;
 
 function useElapsed(call: CallSession | null) {
   const [now, setNow] = useState(Date.now());
@@ -25,17 +30,38 @@ function useElapsed(call: CallSession | null) {
   return Math.max(0, Math.floor((end - parseApiDate(call.started_at).getTime()) / 1000));
 }
 
+function canUseVoice(call: CallSession | null) {
+  return Boolean(call && call.status === "connected");
+}
+
+function voiceLabel(status: VoiceStatus, call: CallSession | null) {
+  if (!call) return "Idle";
+  if (call.status === "transferring") return "Warm transfer";
+  if (["ended", "transferred"].includes(call.status)) return "Call ended";
+  if (call.takeover_active && status === "listening") return "Watcher listening";
+  if (status === "requesting") return "Requesting mic";
+  if (status === "listening") return "Listening";
+  if (status === "processing") return "Thinking";
+  if (status === "speaking") return "Speaking";
+  if (status === "error") return "Mic error";
+  if (status === "paused") return "Paused";
+  return "Ready";
+}
+
 export default function MonitorPage() {
   const queryClient = useQueryClient();
   const { activeCall, setActiveCall, events, pushEvent, resetEvents } = useCallStore();
-  const [callerText, setCallerText] = useState("");
-  const [watcherText, setWatcherText] = useState("");
   const [liveTranscripts, setLiveTranscripts] = useState<Transcript[]>([]);
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const currentRef = useRef<CallSession | null>(null);
+  const autoListenRef = useRef(false);
+  const listenTimerRef = useRef<number | null>(null);
+  const restartTimerRef = useRef<number | null>(null);
+  const lastSpokenSequenceRef = useRef<number | null>(null);
 
   const callsQuery = useQuery({ queryKey: ["calls"], queryFn: api.listCalls, refetchInterval: 3500 });
   const call = activeCall ?? callsQuery.data?.find((item) => item.status !== "ended") ?? callsQuery.data?.[0] ?? null;
@@ -51,9 +77,162 @@ export default function MonitorPage() {
   });
   const callNotFound = callQuery.error instanceof ApiError && callQuery.error.status === 404;
   const current = callNotFound ? null : (callQuery.data ?? call);
+  const displayVoiceStatus = voiceLabel(voiceStatus, current);
+
+  function clearListenTimers() {
+    if (listenTimerRef.current) window.clearTimeout(listenTimerRef.current);
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+    listenTimerRef.current = null;
+    restartTimerRef.current = null;
+  }
+
+  function stopActiveRecorder() {
+    const recorder = recorderRef.current;
+    if (recorder?.state === "recording") recorder.stop();
+    recorderRef.current = null;
+    setIsRecording(false);
+  }
+
+  function stopVoiceLoop(status: VoiceStatus = "idle") {
+    autoListenRef.current = false;
+    clearListenTimers();
+    stopActiveRecorder();
+    setVoiceBusy(false);
+    setVoiceStatus(status);
+  }
+
+  function scheduleNextListen(delay = RESTART_DELAY_MS) {
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+    if (!autoListenRef.current || !canUseVoice(currentRef.current)) {
+      setVoiceStatus(currentRef.current ? "paused" : "idle");
+      return;
+    }
+    restartTimerRef.current = window.setTimeout(() => {
+      void startListeningTurn();
+    }, delay);
+  }
+
+  async function playSpeech(text: string) {
+    setVoiceStatus("speaking");
+    setVoiceBusy(true);
+    try {
+      const audioBlob = await api.tts(text);
+      const url = URL.createObjectURL(audioBlob);
+      const audio = new Audio(url);
+      await new Promise<void>((resolve, reject) => {
+        audio.onended = () => resolve();
+        audio.onerror = () => reject(new Error("Could not play speech."));
+        audio.play().catch(reject);
+      });
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setVoiceError(error instanceof Error ? error.message : "Could not play speech.");
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
+
+  async function playLatestAgentLine(callToSpeak: CallSession) {
+    const lastAgentLine = [...(callToSpeak.transcripts ?? [])]
+      .reverse()
+      .find((line) => line.speaker === "agent");
+    if (!lastAgentLine || lastAgentLine.sequence === lastSpokenSequenceRef.current) return;
+    lastSpokenSequenceRef.current = lastAgentLine.sequence;
+    await playSpeech(lastAgentLine.text);
+  }
+
+  async function processVoiceTurn(chunks: Blob[]) {
+    setIsRecording(false);
+    if (!autoListenRef.current) return;
+    const active = currentRef.current;
+    if (!active || !canUseVoice(active)) {
+      setVoiceStatus("paused");
+      return;
+    }
+    const audioBlob = new Blob(chunks, { type: "audio/webm" });
+    if (audioBlob.size < 500) {
+      scheduleNextListen();
+      return;
+    }
+
+    setVoiceStatus("processing");
+    setVoiceBusy(true);
+    try {
+      const updated = active.takeover_active
+        ? await api.watcherAudioUtterance(active.id, audioBlob)
+        : await api.audioUtterance(active.id, audioBlob);
+      currentRef.current = updated;
+      setActiveCall(updated);
+      setLiveTranscripts(updated.transcripts ?? []);
+      void queryClient.invalidateQueries({ queryKey: ["calls"] });
+      void queryClient.invalidateQueries({ queryKey: ["call", updated.id] });
+      if (!active.takeover_active) await playLatestAgentLine(updated);
+    } catch (error) {
+      const noSpeech =
+        error instanceof ApiError &&
+        error.status === 422 &&
+        /did not detect speech|No audio was recorded/i.test(error.message);
+      if (!noSpeech) {
+        setVoiceStatus("error");
+        setVoiceError(error instanceof Error ? error.message : "Could not process microphone audio.");
+        autoListenRef.current = false;
+        return;
+      }
+    } finally {
+      setVoiceBusy(false);
+    }
+
+    scheduleNextListen();
+  }
+
+  async function startListeningTurn() {
+    const active = currentRef.current;
+    if (!autoListenRef.current || !canUseVoice(active) || recorderRef.current?.state === "recording") return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceStatus("error");
+      setVoiceError("This browser does not expose microphone capture.");
+      autoListenRef.current = false;
+      return;
+    }
+
+    setVoiceError(null);
+    setVoiceStatus("requesting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          autoGainControl: true,
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
+      const chunks: Blob[] = [];
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        recorderRef.current = null;
+        void processVoiceTurn(chunks);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setVoiceStatus("listening");
+      listenTimerRef.current = window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+      }, LISTEN_WINDOW_MS);
+    } catch (error) {
+      setVoiceStatus("error");
+      setVoiceError(error instanceof Error ? error.message : "Microphone permission failed.");
+      autoListenRef.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!callNotFound) return;
+    stopVoiceLoop("idle");
     setActiveCall(null);
     setLiveTranscripts([]);
     resetEvents();
@@ -61,10 +240,22 @@ export default function MonitorPage() {
   }, [callNotFound, queryClient, resetEvents, setActiveCall]);
 
   useEffect(() => {
+    currentRef.current = current;
     if (!current) return;
     setActiveCall(current);
     setLiveTranscripts(current.transcripts ?? []);
-  }, [current, setActiveCall]);
+    if (["ended", "transferred"].includes(current.status)) {
+      stopVoiceLoop("idle");
+      return;
+    }
+    if (autoListenRef.current && current.status === "connected" && voiceStatus === "paused" && !voiceBusy) {
+      scheduleNextListen();
+    }
+  }, [current, setActiveCall, voiceBusy, voiceStatus]);
+
+  useEffect(() => {
+    return () => stopVoiceLoop("idle");
+  }, []);
 
   useEffect(() => {
     if (!call?.id) return;
@@ -91,99 +282,17 @@ export default function MonitorPage() {
     return () => socket.close();
   }, [call?.id, pushEvent, queryClient, resetEvents]);
 
-  async function playAgentSpeech(text: string) {
-    try {
-      const audioBlob = await api.tts(text);
-      const url = URL.createObjectURL(audioBlob);
-      const audio = new Audio(url);
-      audio.onended = () => URL.revokeObjectURL(url);
-      await audio.play();
-    } catch (error) {
-      setVoiceError(error instanceof Error ? error.message : "Could not play speech.");
-    }
-  }
-
-  async function startRecording() {
-    if (!current || isRecording) return;
-    setVoiceError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        void processRecording(stream);
-      };
-      recorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-    } catch (error) {
-      setVoiceError(error instanceof Error ? error.message : "Microphone permission failed.");
-    }
-  }
-
-  async function processRecording(stream: MediaStream) {
-    stream.getTracks().forEach((track) => track.stop());
-    setIsRecording(false);
-    setVoiceBusy(true);
-    try {
-      if (!current) return;
-      const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-      const updated = await api.audioUtterance(current.id, audioBlob);
-      setActiveCall(updated);
-      setLiveTranscripts(updated.transcripts ?? []);
-      const lastAgentLine = [...(updated.transcripts ?? [])]
-        .reverse()
-        .find((line) => line.speaker === "agent");
-      if (lastAgentLine) await playAgentSpeech(lastAgentLine.text);
-      void queryClient.invalidateQueries({ queryKey: ["calls"] });
-      void queryClient.invalidateQueries({ queryKey: ["call", current.id] });
-    } catch (error) {
-      setVoiceError(error instanceof Error ? error.message : "Could not process recording.");
-    } finally {
-      setVoiceBusy(false);
-    }
-  }
-
-  function stopRecording() {
-    if (recorderRef.current?.state === "recording") {
-      recorderRef.current.stop();
-    }
-  }
-
   const startCall = useMutation({
     mutationFn: () => api.createCall(`browser-${Date.now()}`),
     onSuccess: (created) => {
+      lastSpokenSequenceRef.current = null;
+      autoListenRef.current = true;
+      currentRef.current = created;
       setActiveCall(created);
       setLiveTranscripts(created.transcripts ?? []);
+      setVoiceError(null);
       void queryClient.invalidateQueries({ queryKey: ["calls"] });
-      const greeting = created.transcripts.find((line) => line.speaker === "agent");
-      if (greeting) void playAgentSpeech(greeting.text);
-    },
-  });
-
-  const sendCaller = useMutation({
-    mutationFn: (text: string) => api.utterance(current!.id, text),
-    onSuccess: (updated) => {
-      setCallerText("");
-      setActiveCall(updated);
-      setLiveTranscripts(updated.transcripts ?? []);
-      const lastAgentLine = [...(updated.transcripts ?? [])]
-        .reverse()
-        .find((line) => line.speaker === "agent");
-      if (lastAgentLine) void playAgentSpeech(lastAgentLine.text);
-      void queryClient.invalidateQueries({ queryKey: ["call", current?.id] });
-    },
-  });
-
-  const sendWatcher = useMutation({
-    mutationFn: (text: string) => api.watcherUtterance(current!.id, text),
-    onSuccess: () => {
-      setWatcherText("");
-      void queryClient.invalidateQueries({ queryKey: ["call", current?.id] });
+      void playLatestAgentLine(created).then(() => scheduleNextListen(150));
     },
   });
 
@@ -208,22 +317,16 @@ export default function MonitorPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => startCall.mutate()}
-            className="focus-ring inline-flex h-10 items-center gap-2 rounded bg-brand px-4 text-sm font-bold text-ink transition hover:bg-emerald-300"
+            disabled={startCall.isPending || (current ? !["ended", "transferred"].includes(current.status) : false)}
+            className="focus-ring inline-flex h-10 items-center gap-2 rounded bg-brand px-4 text-sm font-bold text-ink transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PhoneCall size={18} />
             Start Call
           </button>
-          <button
-            onClick={isRecording ? stopRecording : startRecording}
-            disabled={!current || voiceBusy || ["ended", "transferred"].includes(current.status)}
-            className="focus-ring inline-flex h-10 items-center gap-2 rounded border border-white/10 bg-white/[0.08] px-3 text-sm font-bold text-white transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {isRecording ? <Square size={17} /> : <Mic size={17} />}
-            {isRecording ? "Stop" : voiceBusy ? "Processing" : "Record"}
-          </button>
           <CallControls call={current} />
         </div>
       </header>
+
       {voiceError ? (
         <div className="rounded border border-rose-400/25 bg-rose-500/[0.12] px-4 py-3 text-sm text-rose-100">
           {voiceError}
@@ -239,7 +342,7 @@ export default function MonitorPage() {
 
       <section className="grid gap-5 lg:grid-cols-[1.45fr_0.85fr]">
         <Panel>
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-white">Transcript</h2>
               <div className="mt-1 flex flex-wrap gap-2">
@@ -253,39 +356,22 @@ export default function MonitorPage() {
               <div>{current?.caller_identity ?? "Caller not connected"}</div>
             </div>
           </div>
-          <TranscriptStream transcripts={liveTranscripts} />
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (callerText.trim() && current) sendCaller.mutate(callerText.trim());
-              }}
-              className="flex gap-2"
-            >
-              <input
-                value={callerText}
-                onChange={(event) => setCallerText(event.target.value)}
-                placeholder="Caller says..."
-                className="focus-ring h-11 min-w-0 flex-1 rounded border border-white/10 bg-black/20 px-3 text-sm text-white placeholder:text-slate-500"
+
+          <div className="mb-4 flex items-center justify-between rounded border border-white/10 bg-black/[0.18] px-3 py-2 text-sm">
+            <div className="flex items-center gap-2 font-semibold text-white">
+              <span
+                className={`size-2.5 rounded-full ${
+                  isRecording ? "animate-pulse bg-brand" : voiceBusy ? "bg-amber" : "bg-slate-500"
+                }`}
               />
-              <button className="focus-ring rounded bg-signal px-4 text-sm font-bold text-ink">Send</button>
-            </form>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (watcherText.trim() && current) sendWatcher.mutate(watcherText.trim());
-              }}
-              className="flex gap-2"
-            >
-              <input
-                value={watcherText}
-                onChange={(event) => setWatcherText(event.target.value)}
-                placeholder="Watcher says..."
-                className="focus-ring h-11 min-w-0 flex-1 rounded border border-white/10 bg-black/20 px-3 text-sm text-white placeholder:text-slate-500"
-              />
-              <button className="focus-ring rounded bg-amber px-4 text-sm font-bold text-ink">Speak</button>
-            </form>
+              {displayVoiceStatus}
+            </div>
+            <span className="text-xs text-slate-400">
+              {current?.takeover_active ? "Watcher takeover" : "Agent A"}
+            </span>
           </div>
+
+          <TranscriptStream transcripts={liveTranscripts} />
         </Panel>
 
         <div className="space-y-5">
@@ -319,8 +405,14 @@ export default function MonitorPage() {
                   value={current && !["ended", "transferred"].includes(current.status) ? "connected" : "ended"}
                 />
               </div>
-              <div className="flex justify-between"><span>Agent A</span><StatusBadge value={current?.agent_state ?? "ended"} /></div>
-              <div className="flex justify-between"><span>Watcher</span><StatusBadge value={current?.takeover_active ? "speaking" : "listening"} /></div>
+              <div className="flex justify-between">
+                <span>Agent A</span>
+                <StatusBadge value={current?.agent_state ?? "ended"} />
+              </div>
+              <div className="flex justify-between">
+                <span>Watcher</span>
+                <StatusBadge value={current?.takeover_active ? "speaking" : "monitoring"} />
+              </div>
             </div>
           </Panel>
 
