@@ -1,6 +1,13 @@
 import type { Appointment, CallSession, MonitorEvent } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+function loopbackBase(protocol: "http" | "ws", port: number) {
+  if (typeof window === "undefined") {
+    return `${protocol}://localhost:${port}`;
+  }
+  return `${protocol}://${window.location.hostname}:${port}`;
+}
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || loopbackBase("http", 8000);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -52,4 +59,4 @@ export const api = {
   listAppointments: () => request<Appointment[]>("/api/appointments"),
 };
 
-export const wsBase = process.env.NEXT_PUBLIC_WS_BASE_URL ?? "ws://localhost:8000";
+export const wsBase = process.env.NEXT_PUBLIC_WS_BASE_URL || loopbackBase("ws", 8000);

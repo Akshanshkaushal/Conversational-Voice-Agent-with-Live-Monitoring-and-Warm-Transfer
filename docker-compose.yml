@@ -28,6 +28,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://voice:voice@postgres:5432/voice_agent
       REDIS_URL: redis://redis:6379/0
+      BACKEND_CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     ports:
       - "8000:8000"
     depends_on:
@@ -40,8 +41,8 @@ services:
     build:
       context: ./frontend
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
-      NEXT_PUBLIC_WS_BASE_URL: ws://localhost:8000
+      NEXT_PUBLIC_API_BASE_URL: ""
+      NEXT_PUBLIC_WS_BASE_URL: ""
     ports:
       - "3000:3000"
     depends_on:

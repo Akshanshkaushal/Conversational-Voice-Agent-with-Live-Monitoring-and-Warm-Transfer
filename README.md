@@ -92,7 +92,7 @@ Root `.env`:
 ```bash
 DATABASE_URL=sqlite:///./voice_agent.db
 REDIS_URL=redis://redis:6379/0
-BACKEND_CORS_ORIGINS=http://localhost:3000
+BACKEND_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 LIVEKIT_URL=
 LIVEKIT_API_KEY=
 LIVEKIT_API_SECRET=
@@ -113,8 +113,8 @@ PUBLIC_BASE_URL=http://localhost:8000
 Frontend `.env.local`:
 
 ```bash
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-NEXT_PUBLIC_WS_BASE_URL=ws://localhost:8000
+NEXT_PUBLIC_API_BASE_URL=
+NEXT_PUBLIC_WS_BASE_URL=
 ```
 
 ## Provider Setup
@@ -213,7 +213,7 @@ Record these scenes in order:
 
 ## Troubleshooting
 
-- If WebSocket does not connect, confirm `NEXT_PUBLIC_WS_BASE_URL=ws://localhost:8000`.
+- If WebSocket does not connect, leave `NEXT_PUBLIC_WS_BASE_URL` empty for automatic loopback detection, or set it to the exact host you opened in the browser.
 - If Postgres is unavailable, set `DATABASE_URL=sqlite:///./voice_agent.db`.
 - If Twilio calls do not start, check verified trial numbers and `PUBLIC_BASE_URL`.
 - If LiveKit token generation fails, verify API key, secret, and room URL.
