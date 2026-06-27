@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from twilio.rest import Client
 
 from app.config.settings import get_settings
+from app.services.provider_config import ProviderConfigurationError
 
 
 @dataclass
@@ -31,16 +32,13 @@ class TwilioTransferService:
     ) -> TransferResult:
         target = human_number or self.settings.human_agent_number
         if not target:
-            return TransferResult(
-                state="awaiting_acceptance",
-                summary=summary,
-                message="No human number configured; using dashboard accept or decline controls.",
+            raise ProviderConfigurationError(
+                "Twilio transfer target is not configured. Set HUMAN_AGENT_NUMBER."
             )
         if not self.configured():
-            return TransferResult(
-                state="awaiting_acceptance",
-                summary=summary,
-                message="Twilio credentials are not configured; using simulated warm transfer.",
+            raise ProviderConfigurationError(
+                "Twilio is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, "
+                "and TWILIO_FROM_NUMBER."
             )
 
         client = Client(self.settings.twilio_account_sid, self.settings.twilio_auth_token)

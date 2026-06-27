@@ -1,6 +1,7 @@
 from livekit import api
 
 from app.config.settings import get_settings
+from app.services.provider_config import ProviderConfigurationError
 
 
 class LiveKitService:
@@ -18,8 +19,10 @@ class LiveKitService:
             ]
         )
         if not livekit_ready:
-            token = f"demo-token:{room_name}:{identity}"
-            return token, self.settings.livekit_url or "wss://demo.livekit.invalid"
+            raise ProviderConfigurationError(
+                "LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, "
+                "and LIVEKIT_API_SECRET."
+            )
         grant = api.VideoGrants(
             room_join=True, room=room_name, can_publish=True, can_subscribe=True
         )

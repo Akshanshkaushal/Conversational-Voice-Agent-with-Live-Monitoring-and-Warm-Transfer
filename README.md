@@ -25,10 +25,10 @@ flowchart LR
 - Appointment tools: check availability, book, cancel, lookup, and reschedule with overlap prevention and phone/date validation.
 - Live monitoring WebSocket broadcasting transcripts, intent, agent state, tools, call status, transfer state, and summaries.
 - Watcher takeover and return-control workflow that pauses or resumes AI ownership of the conversation.
-- Twilio warm transfer service with real Twilio call support when credentials are present, plus explicit accept and decline paths for local demos.
+- Twilio warm transfer service with real Twilio call support and explicit accept and decline paths.
 - Next.js 15 dashboard with live transcript, collected fields, participants, events, latency chart, appointments, past calls, details, settings, and responsive dark SaaS UI.
 - Docker Compose for backend, frontend, Postgres, and Redis.
-- Tests, lint configuration, GitHub Actions, environment templates, and sample seed data.
+- Tests, lint configuration, GitHub Actions, environment templates, and clean empty-database startup.
 
 ## Folder Structure
 
@@ -63,7 +63,8 @@ docker-compose.yml
    - Frontend: [http://localhost:3000](http://localhost:3000)
    - Backend API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
-The app runs locally without paid provider credentials. Add keys to enable live LiveKit/Twilio/LLM behavior.
+Provider-backed features require real API keys. The app does not generate fake LiveKit tokens,
+fake Twilio transfers, or fake LLM summaries when keys are missing.
 
 ## Manual Setup
 
@@ -97,10 +98,11 @@ LIVEKIT_URL=
 LIVEKIT_API_KEY=
 LIVEKIT_API_SECRET=
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4.1-mini
+OPENAI_MODEL=gpt-5.4-mini
 GROQ_API_KEY=
 OPENROUTER_API_KEY=
-LLM_PROVIDER=local
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-5.4-mini
 DEEPGRAM_API_KEY=
 ELEVENLABS_API_KEY=
 TWILIO_ACCOUNT_SID=
@@ -119,22 +121,32 @@ NEXT_PUBLIC_WS_BASE_URL=
 
 ## Provider Setup
 
+The root `.env` and `frontend/.env.local` files are created for local use. Keep real
+keys in `.env`; do not commit secrets.
+
 LiveKit:
 
 1. Create a LiveKit Cloud project or run LiveKit locally.
-2. Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`.
-3. Use the dashboard's Connect page to create a room token. The local text call driver remains available for demo and CI.
+2. In LiveKit Cloud, open the project dashboard and copy `LIVEKIT_URL`,
+   `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`. With the LiveKit CLI, `lk cloud auth`
+   links a Cloud project and `lk project list --json` can show the URL, key, and
+   secret for local environment setup.
+3. Use the dashboard's Connect page to create a room token after the keys are present.
 
 OpenAI / Groq / OpenRouter:
 
-1. Set `LLM_PROVIDER=openai`, `groq`, or `openrouter`.
-2. Add the matching API key.
-3. The backend uses provider abstraction; when unavailable, it falls back to deterministic local responses so booking and monitoring still work.
+1. Choose exactly one provider with `LLM_PROVIDER=openai`, `groq`, or `openrouter`.
+2. Set `LLM_MODEL` to a model supported by that provider.
+3. Add the matching key: `OPENAI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`.
+4. OpenAI keys are created in the OpenAI Platform project API Keys page.
+5. Groq keys are created in GroqCloud Console > API Keys.
+6. OpenRouter keys are created in OpenRouter > Settings > Keys.
 
 Deepgram and ElevenLabs:
 
-1. Add `DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY`.
-2. The current repository is wired for LiveKit Agents style provider configuration and keeps local text simulation available for reliable demos.
+1. Deepgram: sign in to the Deepgram Console, create an API key, and set `DEEPGRAM_API_KEY`.
+2. ElevenLabs: open Developers > API Keys, create an API key, and set `ELEVENLABS_API_KEY`.
+3. Missing keys produce explicit configuration errors; provider-backed behavior is not simulated.
 
 Twilio:
 
@@ -142,6 +154,22 @@ Twilio:
 2. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `HUMAN_AGENT_NUMBER`, and a publicly reachable `PUBLIC_BASE_URL`.
 3. Trigger a warm transfer from the dashboard or by saying "billing", "complaint", or "talk to a person".
 4. Accept and decline outcomes are supported by `/api/calls/{id}/transfer/accept` and `/api/calls/{id}/transfer/decline`.
+
+Twilio trial accounts can make real API requests, but trial restrictions apply.
+For production behavior, upgrade the Twilio account and use verified or owned phone
+numbers.
+
+## Cost Notes
+
+This stack is not guaranteed to be totally free end to end.
+
+- LiveKit Cloud has a free Build plan, but production usage can exceed free quotas.
+- Twilio trial accounts include limited trial credits and trial restrictions; production phone calls require paid Twilio usage.
+- OpenAI API usage is paid separately by model/token usage.
+- Deepgram and ElevenLabs may provide free credits or free plans, but real production usage is metered.
+- Groq and OpenRouter availability and free-model limits depend on their current account policies.
+
+Check each provider dashboard before recording calls or running production traffic.
 
 ## Flow Details
 
@@ -217,4 +245,4 @@ Record these scenes in order:
 - If Postgres is unavailable, set `DATABASE_URL=sqlite:///./voice_agent.db`.
 - If Twilio calls do not start, check verified trial numbers and `PUBLIC_BASE_URL`.
 - If LiveKit token generation fails, verify API key, secret, and room URL.
-- If provider LLM calls fail, set `LLM_PROVIDER=local` to keep the app fully demoable.
+- If provider LLM calls fail, check `LLM_PROVIDER`, the matching API key, billing status, and model access.

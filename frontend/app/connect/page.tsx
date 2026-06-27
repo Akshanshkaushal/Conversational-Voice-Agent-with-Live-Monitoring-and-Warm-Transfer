@@ -24,7 +24,7 @@ export default function ConnectPage() {
         <div>
           <h1 className="text-3xl font-bold text-white">Connect Call</h1>
           <p className="mt-2 text-sm leading-6 text-slate-400">
-            Create a LiveKit-ready room and start Agent A. The browser text driver is available for deterministic demos.
+            Create a LiveKit-ready room and start Agent A with real provider configuration.
           </p>
         </div>
         <Panel>

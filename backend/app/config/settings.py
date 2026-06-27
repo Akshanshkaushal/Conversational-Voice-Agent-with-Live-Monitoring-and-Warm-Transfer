@@ -17,9 +17,10 @@ class Settings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
 
-    llm_provider: str = "local"
+    llm_provider: str = "openai"
+    llm_model: str = "gpt-5.4-mini"
     openai_api_key: str = ""
-    openai_model: str = "gpt-4.1-mini"
+    openai_model: str = "gpt-5.4-mini"
     groq_api_key: str = ""
     openrouter_api_key: str = ""
     deepgram_api_key: str = ""

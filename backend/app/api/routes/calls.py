@@ -16,6 +16,7 @@ from app.schemas.call import (
     WatcherUtterance,
 )
 from app.services.livekit import LiveKitService
+from app.services.provider_config import ProviderConfigurationError
 
 router = APIRouter(prefix="/calls", tags=["calls"])
 
@@ -51,6 +52,8 @@ def get_events(call_id: str, db: DbSession):
 async def caller_utterance(call_id: str, payload: CallerUtterance, db: DbSession):
     try:
         return await ConversationAgent(db).handle_caller_text(call_id, payload.text)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -83,6 +86,8 @@ async def return_control(call_id: str, db: DbSession):
 async def start_transfer(call_id: str, payload: TransferRequest, db: DbSession):
     try:
         return await ConversationAgent(db).start_transfer(call_id, payload.human_number)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -107,15 +112,20 @@ async def decline_transfer(call_id: str, db: DbSession):
 async def end_call(call_id: str, db: DbSession):
     try:
         return await ConversationAgent(db).end_call(call_id)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/livekit-token", response_model=LiveKitTokenResponse)
 def livekit_token(payload: LiveKitTokenRequest):
-    token, url = LiveKitService().create_token(
-        identity=payload.identity,
-        room_name=payload.room_name,
-        name=payload.name,
-    )
+    try:
+        token, url = LiveKitService().create_token(
+            identity=payload.identity,
+            room_name=payload.room_name,
+            name=payload.name,
+        )
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return LiveKitTokenResponse(token=token, url=url, room_name=payload.room_name)
