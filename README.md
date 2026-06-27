@@ -190,12 +190,14 @@ Monitoring and takeover:
 
 1. The dashboard subscribes to `/ws/calls/{call_id}`.
 2. Watchers see current speaker, intent, agent state, active tool, latency, participants, call timer, and activity events.
-3. Take Over pauses the AI and marks the watcher as active. Return Control resumes Agent A.
+3. The `Record` button captures browser microphone audio, sends it to Deepgram STT,
+   and plays Agent A responses through Deepgram TTS.
+4. Take Over pauses the AI and marks the watcher as active. Return Control resumes Agent A.
 
 Warm transfer:
 
 1. Human-transfer intent starts transfer and stores a spoken summary.
-2. Twilio places a human-agent call when credentials are configured.
+2. Twilio places a human-agent call with inline TwiML that speaks the summary.
 3. Accept bridges the caller to the human and exits AI control.
 4. Decline resumes AI and tells the caller the team is unavailable.
 

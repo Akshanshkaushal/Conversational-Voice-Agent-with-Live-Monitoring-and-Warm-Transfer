@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Clock3, Gauge, Mic, PhoneCall, UsersRound, Wrench } from "lucide-react";
+import { Activity, Clock3, Gauge, Mic, PhoneCall, Square, UsersRound, Wrench } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ApiError, api, wsBase } from "@/lib/api";
 import type { CallSession, MonitorEvent, Transcript } from "@/lib/types";
@@ -31,6 +31,11 @@ export default function MonitorPage() {
   const [callerText, setCallerText] = useState("");
   const [watcherText, setWatcherText] = useState("");
   const [liveTranscripts, setLiveTranscripts] = useState<Transcript[]>([]);
+  const [isRecording, setIsRecording] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const callsQuery = useQuery({ queryKey: ["calls"], queryFn: api.listCalls, refetchInterval: 3500 });
   const call = activeCall ?? callsQuery.data?.find((item) => item.status !== "ended") ?? callsQuery.data?.[0] ?? null;
@@ -86,19 +91,90 @@ export default function MonitorPage() {
     return () => socket.close();
   }, [call?.id, pushEvent, queryClient, resetEvents]);
 
+  async function playAgentSpeech(text: string) {
+    try {
+      const audioBlob = await api.tts(text);
+      const url = URL.createObjectURL(audioBlob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (error) {
+      setVoiceError(error instanceof Error ? error.message : "Could not play speech.");
+    }
+  }
+
+  async function startRecording() {
+    if (!current || isRecording) return;
+    setVoiceError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        void processRecording(stream);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+    } catch (error) {
+      setVoiceError(error instanceof Error ? error.message : "Microphone permission failed.");
+    }
+  }
+
+  async function processRecording(stream: MediaStream) {
+    stream.getTracks().forEach((track) => track.stop());
+    setIsRecording(false);
+    setVoiceBusy(true);
+    try {
+      if (!current) return;
+      const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+      const updated = await api.audioUtterance(current.id, audioBlob);
+      setActiveCall(updated);
+      setLiveTranscripts(updated.transcripts ?? []);
+      const lastAgentLine = [...(updated.transcripts ?? [])]
+        .reverse()
+        .find((line) => line.speaker === "agent");
+      if (lastAgentLine) await playAgentSpeech(lastAgentLine.text);
+      void queryClient.invalidateQueries({ queryKey: ["calls"] });
+      void queryClient.invalidateQueries({ queryKey: ["call", current.id] });
+    } catch (error) {
+      setVoiceError(error instanceof Error ? error.message : "Could not process recording.");
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
+
+  function stopRecording() {
+    if (recorderRef.current?.state === "recording") {
+      recorderRef.current.stop();
+    }
+  }
+
   const startCall = useMutation({
     mutationFn: () => api.createCall(`browser-${Date.now()}`),
     onSuccess: (created) => {
       setActiveCall(created);
       setLiveTranscripts(created.transcripts ?? []);
       void queryClient.invalidateQueries({ queryKey: ["calls"] });
+      const greeting = created.transcripts.find((line) => line.speaker === "agent");
+      if (greeting) void playAgentSpeech(greeting.text);
     },
   });
 
   const sendCaller = useMutation({
     mutationFn: (text: string) => api.utterance(current!.id, text),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setCallerText("");
+      setActiveCall(updated);
+      setLiveTranscripts(updated.transcripts ?? []);
+      const lastAgentLine = [...(updated.transcripts ?? [])]
+        .reverse()
+        .find((line) => line.speaker === "agent");
+      if (lastAgentLine) void playAgentSpeech(lastAgentLine.text);
       void queryClient.invalidateQueries({ queryKey: ["call", current?.id] });
     },
   });
@@ -137,9 +213,22 @@ export default function MonitorPage() {
             <PhoneCall size={18} />
             Start Call
           </button>
+          <button
+            onClick={isRecording ? stopRecording : startRecording}
+            disabled={!current || voiceBusy || ["ended", "transferred"].includes(current.status)}
+            className="focus-ring inline-flex h-10 items-center gap-2 rounded border border-white/10 bg-white/[0.08] px-3 text-sm font-bold text-white transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isRecording ? <Square size={17} /> : <Mic size={17} />}
+            {isRecording ? "Stop" : voiceBusy ? "Processing" : "Record"}
+          </button>
           <CallControls call={current} />
         </div>
       </header>
+      {voiceError ? (
+        <div className="rounded border border-rose-400/25 bg-rose-500/[0.12] px-4 py-3 text-sm text-rose-100">
+          {voiceError}
+        </div>
+      ) : null}
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Metric label="Call Status" value={current?.status ?? "idle"} icon={Activity} />

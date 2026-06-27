@@ -57,6 +57,37 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  audioUtterance: async (id: string, audio: Blob) => {
+    const formData = new FormData();
+    formData.append("file", audio, "caller.webm");
+    const response = await fetch(`${API_BASE}/api/calls/${id}/audio-utterance`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!response.ok) {
+      const body = await response.text();
+      let message = body || `Request failed: ${response.status}`;
+      try {
+        const parsed = JSON.parse(body) as { detail?: unknown };
+        if (typeof parsed.detail === "string") message = parsed.detail;
+      } catch {
+        message = body || `Request failed: ${response.status}`;
+      }
+      throw new ApiError(message, response.status);
+    }
+    return response.json() as Promise<CallSession>;
+  },
+  tts: async (text: string) => {
+    const response = await fetch(`${API_BASE}/api/calls/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!response.ok) {
+      throw new ApiError(await response.text(), response.status);
+    }
+    return response.blob();
+  },
   watcherUtterance: (id: string, text: string, watcher_name = "Watcher") =>
     request<CallSession>(`/api/calls/${id}/watcher-utterance`, {
       method: "POST",

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
+from twilio.twiml.voice_response import VoiceResponse
 
 from app.config.settings import get_settings
 from app.services.provider_config import ProviderConfigurationError
@@ -40,15 +41,22 @@ class TwilioTransferService:
             raise ProviderConfigurationError(
                 "Twilio is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, "
                 "and TWILIO_FROM_NUMBER."
-            )
+        )
 
         client = Client(self.settings.twilio_account_sid, self.settings.twilio_auth_token)
-        callback = f"{self.settings.public_base_url}/api/twilio/voice/{call_id}"
+        response = VoiceResponse()
+        response.say(
+            f"Warm transfer from Agent A. {summary} "
+            "Please review the dashboard and accept or decline the transfer there.",
+            voice="alice",
+        )
+        response.pause(length=2)
+        response.say("This call confirms the human agent line is reachable.", voice="alice")
         try:
             call = client.calls.create(
                 to=target,
                 from_=self.settings.twilio_from_number,
-                url=callback,
+                twiml=str(response),
             )
         except TwilioRestException as exc:
             raise ProviderConfigurationError(f"Twilio call creation failed: {exc.msg}") from exc

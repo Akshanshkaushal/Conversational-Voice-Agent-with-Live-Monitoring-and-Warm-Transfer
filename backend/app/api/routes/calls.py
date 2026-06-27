@@ -1,6 +1,7 @@
 import json
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 
 from app.agents.conversation_agent import ConversationAgent
 from app.api.dependencies import DbSession
@@ -17,6 +18,7 @@ from app.schemas.call import (
 )
 from app.services.livekit import LiveKitService
 from app.services.provider_config import ProviderConfigurationError
+from app.services.speech import SpeechService
 
 router = APIRouter(prefix="/calls", tags=["calls"])
 
@@ -56,6 +58,34 @@ async def caller_utterance(call_id: str, payload: CallerUtterance, db: DbSession
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{call_id}/audio-utterance", response_model=CallSessionOut)
+async def caller_audio_utterance(
+    call_id: str,
+    db: DbSession,
+    file: Annotated[UploadFile, File(...)],
+):
+    try:
+        transcript = await SpeechService().transcribe(file)
+        return await ConversationAgent(db).handle_caller_text(call_id, transcript)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/tts")
+async def text_to_speech(payload: CallerUtterance):
+    try:
+        audio, media_type = await SpeechService().synthesize(payload.text)
+        return Response(content=audio, media_type=media_type)
+    except ProviderConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/{call_id}/watcher-utterance", response_model=CallSessionOut)
