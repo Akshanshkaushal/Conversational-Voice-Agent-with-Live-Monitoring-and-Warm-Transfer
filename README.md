@@ -2,6 +2,10 @@
 
 Production-oriented voice-agent application using FastAPI, LiveKit-ready room orchestration, provider-configurable LLM/STT/TTS, Twilio warm transfer, persistent appointment booking, and a polished Next.js monitoring dashboard.
 
+## Here's Loom video link:
+part 1 : https://www.loom.com/share/89944780154e4f95a2d5a983ff4eb8b3
+part 2 : https://www.loom.com/share/4d8d9f8131d146d0ad0df311fa794f4a
+
 ```mermaid
 flowchart LR
   Caller["Caller / PSTN / Browser"] --> LiveKit["LiveKit Room"]
