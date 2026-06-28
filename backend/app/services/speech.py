@@ -9,13 +9,34 @@ class SpeechService:
     def __init__(self) -> None:
         self.settings = get_settings()
 
-    def _require_deepgram(self) -> str:
-        if not self.settings.deepgram_api_key:
-            raise ProviderConfigurationError("Deepgram is not configured. Set DEEPGRAM_API_KEY.")
-        return self.settings.deepgram_api_key
+    def _require_deepgram(self, purpose: str) -> str:
+        if purpose == "stt":
+            api_key = self.settings.deepgram_stt_api_key or self.settings.deepgram_api_key
+            env_name = "DEEPGRAM_STT_API_KEY"
+        else:
+            api_key = self.settings.deepgram_tts_api_key or self.settings.deepgram_api_key
+            env_name = "DEEPGRAM_TTS_API_KEY"
+        if not api_key:
+            raise ProviderConfigurationError(
+                f"Deepgram {purpose.upper()} is not configured. Set {env_name}."
+            )
+        return api_key
+
+    @staticmethod
+    def _provider_error(exc: httpx.HTTPStatusError, purpose: str) -> ProviderConfigurationError:
+        status = exc.response.status_code
+        if status in {401, 403}:
+            return ProviderConfigurationError(
+                f"Deepgram {purpose.upper()} request was rejected ({status}). "
+                f"Check the DEEPGRAM_{purpose.upper()}_API_KEY permissions."
+            )
+        return ProviderConfigurationError(
+            f"Deepgram {purpose.upper()} request failed ({status}). "
+            "Try again or check provider status."
+        )
 
     async def transcribe(self, file: UploadFile) -> str:
-        api_key = self._require_deepgram()
+        api_key = self._require_deepgram("stt")
         audio = await file.read()
         if not audio:
             raise ValueError("No audio was recorded.")
@@ -35,7 +56,10 @@ class SpeechService:
                 content=audio,
                 headers=headers,
             )
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                raise self._provider_error(exc, "stt") from exc
             data = response.json()
         transcript = (
             data.get("results", {})
@@ -49,7 +73,7 @@ class SpeechService:
         return transcript
 
     async def synthesize(self, text: str) -> tuple[bytes, str]:
-        api_key = self._require_deepgram()
+        api_key = self._require_deepgram("tts")
         if not text.strip():
             raise ValueError("Text is required for speech synthesis.")
         headers = {
@@ -64,5 +88,8 @@ class SpeechService:
                 json={"text": text},
                 headers=headers,
             )
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                raise self._provider_error(exc, "tts") from exc
         return response.content, "audio/mpeg"

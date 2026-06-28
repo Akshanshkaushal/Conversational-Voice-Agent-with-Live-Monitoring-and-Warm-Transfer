@@ -22,3 +22,7 @@ class Appointment(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow
     )
+
+    @property
+    def booking_code(self) -> str:
+        return f"BK-{self.id.split('-', 1)[0].upper()}"

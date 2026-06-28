@@ -23,7 +23,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ShieldCheck size={22} />
           </div>
           <div>
-            <div className="text-sm font-bold uppercase tracking-wide text-white">Agent A</div>
+            <div className="text-sm font-bold uppercase tracking-wide text-white">Asha</div>
             <div className="text-xs text-slate-400">Live operations</div>
           </div>
         </div>

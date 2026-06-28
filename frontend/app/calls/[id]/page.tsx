@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Panel } from "@/components/panel";
+import { PostCallSummary } from "@/components/post-call-summary";
 import { StatusBadge } from "@/components/status-badge";
 import { TranscriptStream } from "@/components/transcript-stream";
 
@@ -36,10 +37,7 @@ export default function CallDetailPage() {
           <TranscriptStream transcripts={call.transcripts} />
         </Panel>
         <div className="space-y-5">
-          <Panel>
-            <h2 className="mb-3 text-lg font-bold text-white">Summary</h2>
-            <p className="text-sm leading-6 text-slate-300">{call.summary?.summary ?? "Summary is generated when the call ends."}</p>
-          </Panel>
+          <PostCallSummary call={call} />
           <Panel>
             <h2 className="mb-3 text-lg font-bold text-white">Timeline</h2>
             <div className="max-h-[420px] space-y-2 overflow-y-auto">

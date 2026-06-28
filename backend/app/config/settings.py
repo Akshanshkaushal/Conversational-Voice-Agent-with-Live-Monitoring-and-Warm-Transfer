@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     openrouter_api_key: str = ""
     deepgram_api_key: str = ""
+    deepgram_stt_api_key: str = ""
+    deepgram_tts_api_key: str = ""
     stt_provider: str = "deepgram"
     stt_model: str = "nova-3"
     tts_provider: str = "deepgram"

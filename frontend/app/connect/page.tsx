@@ -24,14 +24,14 @@ export default function ConnectPage() {
         <div>
           <h1 className="text-3xl font-bold text-white">Connect Call</h1>
           <p className="mt-2 text-sm leading-6 text-slate-400">
-            Create a LiveKit-ready room and start Agent A with real provider configuration.
+            Create a LiveKit-ready room and start Asha with real provider configuration.
           </p>
         </div>
         <Panel>
           <div className="grid gap-4 md:grid-cols-3">
             {[
               ["LiveKit room", "Secure room identity and token endpoint.", Radio],
-              ["Agent A", "Greeting, memory, tools, and intent detection.", Headphones],
+              ["Asha", "Greeting, memory, tools, and intent detection.", Headphones],
               ["Monitoring", "Transcript and state stream instantly.", PhoneCall],
             ].map(([title, body, Icon]) => (
               <div key={title as string} className="rounded border border-white/10 bg-black/[0.16] p-4">

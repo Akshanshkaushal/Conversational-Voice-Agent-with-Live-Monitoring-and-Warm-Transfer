@@ -8,15 +8,17 @@ import { ApiError, api, wsBase } from "@/lib/api";
 import type { CallSession, MonitorEvent, Transcript } from "@/lib/types";
 import { formatDuration, parseApiDate } from "@/lib/utils";
 import { useCallStore } from "@/store/call-store";
+import { AgentCockpit } from "@/components/agent-cockpit";
 import { CallControls } from "@/components/call-controls";
 import { Metric } from "@/components/metric";
 import { Panel } from "@/components/panel";
+import { PostCallSummary } from "@/components/post-call-summary";
 import { StatusBadge } from "@/components/status-badge";
 import { TranscriptStream } from "@/components/transcript-stream";
 
 type VoiceStatus = "idle" | "requesting" | "listening" | "processing" | "speaking" | "paused" | "error";
 
-const LISTEN_WINDOW_MS = 4500;
+const LISTEN_WINDOW_MS = 14000;
 const RESTART_DELAY_MS = 450;
 
 function useElapsed(call: CallSession | null) {
@@ -34,6 +36,10 @@ function canUseVoice(call: CallSession | null) {
   return Boolean(call && call.status === "connected");
 }
 
+function callIsClosed(call: CallSession | null) {
+  return Boolean(call && ["ended", "transferred"].includes(call.status));
+}
+
 function voiceLabel(status: VoiceStatus, call: CallSession | null) {
   if (!call) return "Idle";
   if (call.status === "transferring") return "Warm transfer";
@@ -46,6 +52,104 @@ function voiceLabel(status: VoiceStatus, call: CallSession | null) {
   if (status === "error") return "Mic error";
   if (status === "paused") return "Paused";
   return "Ready";
+}
+
+function latestToolActivity(events: MonitorEvent[]) {
+  const toolEvent = [...events]
+    .reverse()
+    .find((event) => event.type === "ToolStarted" || event.type === "ToolFinished");
+  const tool = typeof toolEvent?.payload.tool === "string" ? toolEvent.payload.tool : null;
+  if (!toolEvent || !tool) return "No tool called yet";
+  if (toolEvent.type === "ToolStarted") {
+    if (tool === "check_availability") {
+      return "calling tool: checking existing appointment database...";
+    }
+    if (tool === "book_appointment") return "calling tool: booking appointment...";
+    if (tool === "warm_transfer") return "calling tool: warm transfer...";
+    return `calling tool: ${tool}`;
+  }
+  if (tool === "check_availability") {
+    return toolEvent.payload.available === true
+      ? "existing appointment database checked: slot available"
+      : "existing appointment database checked: slot unavailable";
+  }
+  if (tool === "book_appointment") return "booking tool completed";
+  if (tool === "warm_transfer") return "warm transfer tool completed";
+  return `${tool} completed`;
+}
+
+function actionLabel(call: CallSession | null, events: MonitorEvent[]) {
+  const toolActivity = latestToolActivity(events);
+  if (!call) return "Waiting for call";
+  if (toolActivity.startsWith("calling tool:")) return toolActivity;
+  if (call.active_tool === "check_availability") return "checking existing appointment database...";
+  if (call.active_tool === "book_appointment") return "booking...";
+  if (call.active_tool === "appointment_booked") return "appointment booked";
+  if (call.active_tool === "availability_failed") return "slot unavailable";
+  if (call.active_tool === "booking_failed") return "booking failed";
+  if (call.active_tool === "warm_transfer") return "transferring...";
+  if (call.status === "transferring") return "transferring...";
+  if (call.transfer_state === "dialing_human") return "dialing human agent...";
+  if (call.takeover_active) return "watcher takeover active";
+  if (call.agent_state === "listening") return "listening...";
+  if (call.agent_state === "thinking") return "thinking...";
+  if (call.agent_state === "speaking") return "speaking...";
+  return call.agent_state;
+}
+
+function toolLabel(tool: string | null | undefined) {
+  if (tool === "check_availability") return "Checking existing appointment database";
+  if (tool === "book_appointment") return "Booking appointment";
+  if (tool === "appointment_booked") return "Appointment booked";
+  if (tool === "availability_failed") return "Slot unavailable";
+  if (tool === "booking_failed") return "Booking failed";
+  if (tool === "warm_transfer") return "Warm transfer";
+  return "Idle";
+}
+
+function eventSummary(event: MonitorEvent) {
+  const tool = typeof event.payload.tool === "string" ? event.payload.tool : null;
+  if (event.type === "ToolStarted" && tool === "check_availability") {
+    return "Checking the existing appointment database for the requested slot.";
+  }
+  if (event.type === "ToolFinished" && tool === "check_availability") {
+    return event.payload.available
+      ? "Existing appointment database checked. Slot is available."
+      : `Existing appointment database checked. ${String(event.payload.reason ?? "Slot unavailable.")}`;
+  }
+  if (event.type === "ToolStarted" && tool === "book_appointment") {
+    return "Writing the appointment to the database.";
+  }
+  if (event.type === "ToolFinished" && tool === "book_appointment") {
+    return `Appointment booked. Code: ${String(event.payload.booking_code ?? "not captured")}.`;
+  }
+  if (event.type === "TransferStarted") return "Asha started a warm transfer and sent the caller summary.";
+  if (event.type === "TransferAccepted") return "Human accepted the transfer. Asha exited the call.";
+  if (event.type === "TransferDeclined") return "Human declined. Asha returned to the caller.";
+  if (event.type === "SummaryGenerated") return "Post-call summary generated.";
+  if (event.type === "TranscriptReceived") {
+    const speaker = String(event.payload.speaker ?? "speaker");
+    const text = String(event.payload.text ?? "");
+    return `${speaker}: ${text}`;
+  }
+  return JSON.stringify(event.payload);
+}
+
+function InfoGrid({ rows }: { rows: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="grid gap-2 sm:grid-cols-2">
+      {rows.map(([label, value]) => (
+        <div key={label} className="min-w-0 rounded border border-white/[0.08] bg-black/[0.14] px-2.5 py-2">
+          <dt className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            {label}
+          </dt>
+          <dd className="mt-1 min-w-0 break-words text-sm font-medium leading-5 text-white">
+            {value || "Not captured"}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export default function MonitorPage() {
@@ -64,7 +168,8 @@ export default function MonitorPage() {
   const lastSpokenSequenceRef = useRef<number | null>(null);
 
   const callsQuery = useQuery({ queryKey: ["calls"], queryFn: api.listCalls, refetchInterval: 3500 });
-  const call = activeCall ?? callsQuery.data?.find((item) => item.status !== "ended") ?? callsQuery.data?.[0] ?? null;
+  const liveCall = callsQuery.data?.find((item) => !callIsClosed(item)) ?? null;
+  const call = activeCall ?? liveCall;
   const elapsed = useElapsed(call);
 
   const callQuery = useQuery({
@@ -77,7 +182,17 @@ export default function MonitorPage() {
   });
   const callNotFound = callQuery.error instanceof ApiError && callQuery.error.status === 404;
   const current = callNotFound ? null : (callQuery.data ?? call);
+  const eventsQuery = useQuery({
+    queryKey: ["events", call?.id],
+    queryFn: () => api.getEvents(call!.id),
+    enabled: Boolean(call?.id),
+    refetchInterval: current && callIsClosed(current) ? false : 5000,
+  });
+  const eventFeed = events.length > 0 ? events : (eventsQuery.data ?? []);
   const displayVoiceStatus = voiceLabel(voiceStatus, current);
+  const displayAction = actionLabel(current, eventFeed);
+  const displayToolActivity = latestToolActivity(eventFeed);
+  const currentClosed = callIsClosed(current);
 
   function clearListenTimers() {
     if (listenTimerRef.current) window.clearTimeout(listenTimerRef.current);
@@ -225,7 +340,13 @@ export default function MonitorPage() {
       }, LISTEN_WINDOW_MS);
     } catch (error) {
       setVoiceStatus("error");
-      setVoiceError(error instanceof Error ? error.message : "Microphone permission failed.");
+      const message = error instanceof Error ? error.message : "Microphone permission failed.";
+      const denied = /permission denied|notallowed|denied/i.test(message);
+      setVoiceError(
+        denied
+          ? "Microphone permission denied. Allow microphone access for 127.0.0.1:3000, then click Start Call again."
+          : message,
+      );
       autoListenRef.current = false;
     }
   }
@@ -237,6 +358,7 @@ export default function MonitorPage() {
     setLiveTranscripts([]);
     resetEvents();
     void queryClient.invalidateQueries({ queryKey: ["calls"] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [callNotFound, queryClient, resetEvents, setActiveCall]);
 
   useEffect(() => {
@@ -251,10 +373,12 @@ export default function MonitorPage() {
     if (autoListenRef.current && current.status === "connected" && voiceStatus === "paused" && !voiceBusy) {
       scheduleNextListen();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, setActiveCall, voiceBusy, voiceStatus]);
 
   useEffect(() => {
     return () => stopVoiceLoop("idle");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -278,6 +402,7 @@ export default function MonitorPage() {
         ]);
       }
       void queryClient.invalidateQueries({ queryKey: ["call", call.id] });
+      void queryClient.invalidateQueries({ queryKey: ["events", call.id] });
     };
     return () => socket.close();
   }, [call?.id, pushEvent, queryClient, resetEvents]);
@@ -285,16 +410,24 @@ export default function MonitorPage() {
   const startCall = useMutation({
     mutationFn: () => api.createCall(`browser-${Date.now()}`),
     onSuccess: (created) => {
-      lastSpokenSequenceRef.current = null;
-      autoListenRef.current = true;
-      currentRef.current = created;
-      setActiveCall(created);
-      setLiveTranscripts(created.transcripts ?? []);
-      setVoiceError(null);
+      resumeVoice(created);
       void queryClient.invalidateQueries({ queryKey: ["calls"] });
-      void playLatestAgentLine(created).then(() => scheduleNextListen(150));
     },
   });
+
+  function resumeVoice(callToResume: CallSession) {
+    lastSpokenSequenceRef.current = null;
+    autoListenRef.current = true;
+    currentRef.current = callToResume;
+    setActiveCall(callToResume);
+    setLiveTranscripts(callToResume.transcripts ?? []);
+    setVoiceError(null);
+    void playLatestAgentLine(callToResume).then(() => scheduleNextListen(150));
+  }
+
+  function handleStartCall() {
+    startCall.mutate();
+  }
 
   const latencyData = useMemo(
     () =>
@@ -306,18 +439,18 @@ export default function MonitorPage() {
   );
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
+    <div className="space-y-3 xl:flex xl:h-[calc(100vh-2.5rem)] xl:min-h-0 xl:flex-col xl:overflow-hidden">
+      <header className="flex shrink-0 flex-col justify-between gap-3 border-b border-white/10 pb-3 lg:flex-row lg:items-center">
         <div>
-          <h1 className="text-3xl font-bold text-white">Live Monitoring</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-            Watch Agent A handle calls, book appointments, pause for human takeover, and warm-transfer through Twilio.
+          <h1 className="text-2xl font-bold text-white">Live Monitoring</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-400">
+            Watch Asha handle calls, book appointments, pause for human takeover, and warm-transfer through Twilio.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-start gap-2 lg:justify-end">
           <button
-            onClick={() => startCall.mutate()}
-            disabled={startCall.isPending || (current ? !["ended", "transferred"].includes(current.status) : false)}
+            onClick={handleStartCall}
+            disabled={startCall.isPending}
             className="focus-ring inline-flex h-10 items-center gap-2 rounded bg-brand px-4 text-sm font-bold text-ink transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PhoneCall size={18} />
@@ -333,18 +466,27 @@ export default function MonitorPage() {
         </div>
       ) : null}
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <AgentCockpit
+        call={current}
+        events={eventFeed}
+        action={displayAction}
+        toolActivity={displayToolActivity}
+        voiceLabel={displayVoiceStatus}
+        isRecording={isRecording}
+      />
+
+      <section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="Call Status" value={current?.status ?? "idle"} icon={Activity} />
         <Metric label="Agent State" value={current?.agent_state ?? "offline"} icon={Mic} />
         <Metric label="Intent" value={current?.detected_intent?.replaceAll("_", " ") ?? "none"} icon={Gauge} />
         <Metric label="Duration" value={formatDuration(elapsed)} icon={Clock3} />
       </section>
 
-      <section className="grid gap-5 lg:grid-cols-[1.45fr_0.85fr]">
-        <Panel>
-          <div className="mb-4 flex items-center justify-between gap-3">
+      <section className="grid min-h-0 gap-3 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.82fr)] xl:overflow-hidden">
+        <Panel className="flex min-h-0 flex-col overflow-hidden">
+          <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-white">Transcript</h2>
+              <h2 className="text-base font-bold text-white">Transcript</h2>
               <div className="mt-1 flex flex-wrap gap-2">
                 <StatusBadge value={current?.status ?? "idle"} />
                 <StatusBadge value={current?.agent_state ?? "offline"} />
@@ -357,7 +499,7 @@ export default function MonitorPage() {
             </div>
           </div>
 
-          <div className="mb-4 flex items-center justify-between rounded border border-white/10 bg-black/[0.18] px-3 py-2 text-sm">
+          <div className="mb-3 flex items-center justify-between rounded border border-white/10 bg-black/[0.18] px-3 py-2 text-sm">
             <div className="flex items-center gap-2 font-semibold text-white">
               <span
                 className={`size-2.5 rounded-full ${
@@ -367,46 +509,56 @@ export default function MonitorPage() {
               {displayVoiceStatus}
             </div>
             <span className="text-xs text-slate-400">
-              {current?.takeover_active ? "Watcher takeover" : "Agent A"}
+              {current?.takeover_active ? "Watcher takeover" : "Asha"}
             </span>
           </div>
 
-          <TranscriptStream transcripts={liveTranscripts} />
+          <TranscriptStream transcripts={liveTranscripts} className="xl:min-h-0 xl:flex-1" />
         </Panel>
 
-        <div className="space-y-5">
+        <div className="grid min-w-0 gap-3 lg:grid-cols-2 xl:h-full xl:grid-cols-1 xl:overflow-y-auto xl:pr-1">
           <Panel>
-            <h2 className="mb-4 text-lg font-bold text-white">Collected Information</h2>
-            <dl className="space-y-3 text-sm">
-              {[
+            <h2 className="mb-3 text-base font-bold text-white">Live State</h2>
+            <InfoGrid
+              rows={[
+                ["Call Status", current?.status ?? "idle"],
+                ["Agent State", current?.agent_state ?? "offline"],
+                ["Detected Intent", current?.detected_intent?.replaceAll("_", " ") ?? "none"],
+                ["Action", displayAction],
+                ["Tool Activity", displayToolActivity],
+                ["Transfer State", current?.transfer_state ?? "idle"],
+                ["Takeover", current?.takeover_active ? "watcher speaking" : "Asha active"],
+              ]}
+            />
+          </Panel>
+
+          <Panel>
+            <h2 className="mb-3 text-base font-bold text-white">Collected Information</h2>
+            <InfoGrid
+              rows={[
                 ["Name", current?.collected_name],
                 ["Reason", current?.collected_reason],
                 ["Preferred Time", current?.collected_preferred_datetime],
                 ["Contact", current?.collected_contact_number],
-                ["Active Tool", current?.active_tool],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-3">
-                  <dt className="text-slate-400">{label}</dt>
-                  <dd className="max-w-[60%] text-right font-medium text-white">{value ?? "Not captured"}</dd>
-                </div>
-              ))}
-            </dl>
+                ["Active Tool", toolLabel(current?.active_tool)],
+              ]}
+            />
           </Panel>
 
-          <Panel>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white">Participants</h2>
+          <Panel className="lg:col-span-2 xl:col-span-1">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">Participants</h2>
               <UsersRound size={18} className="text-slate-400" />
             </div>
-            <div className="space-y-2 text-sm text-slate-300">
+            <div className="grid gap-2 text-sm text-slate-300 sm:grid-cols-3 xl:grid-cols-1">
               <div className="flex justify-between">
                 <span>Caller</span>
                 <StatusBadge
-                  value={current && !["ended", "transferred"].includes(current.status) ? "connected" : "ended"}
+                  value={current && !currentClosed ? "connected" : "ended"}
                 />
               </div>
               <div className="flex justify-between">
-                <span>Agent A</span>
+                <span>Asha</span>
                 <StatusBadge value={current?.agent_state ?? "ended"} />
               </div>
               <div className="flex justify-between">
@@ -416,12 +568,12 @@ export default function MonitorPage() {
             </div>
           </Panel>
 
-          <Panel>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white">Latency</h2>
+          <Panel className="lg:col-span-2 xl:col-span-1">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">Latency</h2>
               <Wrench size={18} className="text-slate-400" />
             </div>
-            <div className="h-36">
+            <div className="h-24">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={latencyData}>
                   <XAxis dataKey="name" hide />
@@ -433,17 +585,23 @@ export default function MonitorPage() {
             </div>
           </Panel>
 
-          <Panel>
-            <h2 className="mb-4 text-lg font-bold text-white">Activity Log</h2>
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-              {events.slice().reverse().map((event, index) => (
+          <Panel className="lg:col-span-2 xl:col-span-1">
+            <h2 className="mb-3 text-base font-bold text-white">Activity Log</h2>
+            <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+              {eventFeed.slice().reverse().map((event, index) => (
                 <div key={`${event.created_at}-${index}`} className="rounded border border-white/10 bg-black/[0.16] p-2 text-xs">
                   <div className="font-bold text-white">{event.type}</div>
-                  <div className="mt-1 truncate text-slate-400">{JSON.stringify(event.payload)}</div>
+                  <div className="mt-1 break-words text-slate-400">{eventSummary(event)}</div>
                 </div>
               ))}
             </div>
           </Panel>
+
+          {current?.summary ? (
+            <div className="lg:col-span-2 xl:col-span-1">
+              <PostCallSummary call={current} compact />
+            </div>
+          ) : null}
         </div>
       </section>
     </div>

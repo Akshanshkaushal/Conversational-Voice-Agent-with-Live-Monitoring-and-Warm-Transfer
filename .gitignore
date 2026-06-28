@@ -15,6 +15,7 @@ out/
 dist/
 coverage/
 *.tsbuildinfo
+*.log
 .DS_Store
 frontend/.env.local
 backend/.env

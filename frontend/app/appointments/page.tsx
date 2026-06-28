@@ -13,7 +13,7 @@ export default function AppointmentsPage() {
     <div className="space-y-5">
       <header>
         <h1 className="text-3xl font-bold text-white">Appointments</h1>
-        <p className="mt-2 text-sm text-slate-400">Confirmed, cancelled, and rescheduled bookings created by Agent A.</p>
+        <p className="mt-2 text-sm text-slate-400">Confirmed, cancelled, and rescheduled bookings created by Asha.</p>
       </header>
       <Panel>
         {data.length === 0 ? (
@@ -29,6 +29,7 @@ export default function AppointmentsPage() {
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
+                  <th className="pb-3">Code</th>
                   <th className="pb-3">Customer</th>
                   <th className="pb-3">Reason</th>
                   <th className="pb-3">Starts</th>
@@ -39,6 +40,7 @@ export default function AppointmentsPage() {
               <tbody className="divide-y divide-white/10">
                 {data.map((appointment) => (
                   <tr key={appointment.id}>
+                    <td className="py-3 font-semibold text-brand">{appointment.booking_code}</td>
                     <td className="py-3 font-semibold text-white">{appointment.customer_name}</td>
                     <td className="py-3 text-slate-300">{appointment.reason}</td>
                     <td className="py-3 text-slate-300">{new Date(appointment.starts_at).toLocaleString()}</td>

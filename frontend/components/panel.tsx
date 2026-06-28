@@ -5,7 +5,7 @@ export function Panel({
   className,
 }: Readonly<{ children: React.ReactNode; className?: string }>) {
   return (
-    <section className={cn("rounded border border-white/10 bg-white/[0.055] p-4 shadow-soft", className)}>
+    <section className={cn("rounded border border-white/10 bg-white/[0.055] p-3 shadow-soft", className)}>
       {children}
     </section>
   );

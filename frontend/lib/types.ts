@@ -42,6 +42,7 @@ export type CallSession = {
 
 export type Appointment = {
   id: string;
+  booking_code: string;
   call_id: string | null;
   customer_name: string;
   contact_number: string;

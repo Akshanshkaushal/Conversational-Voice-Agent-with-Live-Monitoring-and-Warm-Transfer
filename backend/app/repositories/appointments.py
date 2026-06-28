@@ -17,6 +17,14 @@ class AppointmentRepository:
     def get(self, appointment_id: str) -> Appointment | None:
         return self.db.get(Appointment, appointment_id)
 
+    def get_for_call(self, call_id: str) -> Appointment | None:
+        stmt = (
+            select(Appointment)
+            .where(Appointment.call_id == call_id, Appointment.status == "confirmed")
+            .order_by(Appointment.created_at.desc())
+        )
+        return self.db.scalars(stmt).first()
+
     def find_overlap(
         self, starts_at: datetime, duration_minutes: int = 30, exclude_id: str | None = None
     ) -> Appointment | None:

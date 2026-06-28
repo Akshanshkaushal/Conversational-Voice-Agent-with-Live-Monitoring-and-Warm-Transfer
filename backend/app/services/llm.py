@@ -15,7 +15,7 @@ class LLMService:
             [
                 {
                     "role": "system",
-                    "content": "You are Agent A, a concise and helpful voice appointment agent.",
+                    "content": "You are Asha, a concise and helpful voice appointment agent.",
                 },
                 {"role": "user", "content": prompt},
             ],
@@ -26,7 +26,7 @@ class LLMService:
         lines = " ".join(f"{speaker}: {text}" for speaker, text in transcript[-12:])
         if not lines:
             raise ProviderConfigurationError("Cannot summarize an empty call transcript.")
-        booking = metadata.get("appointment_id")
+        booking = metadata.get("booking_code") or metadata.get("appointment_id")
         transfer = " Transfer occurred." if metadata.get("transfer_occurred") else ""
         return await self._complete(
             [

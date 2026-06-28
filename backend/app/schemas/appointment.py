@@ -22,6 +22,7 @@ class AppointmentOut(AppointmentBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    booking_code: str
     call_id: str | None
     ends_at: datetime
     status: str

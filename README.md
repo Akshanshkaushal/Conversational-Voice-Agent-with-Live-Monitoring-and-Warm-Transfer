@@ -5,7 +5,7 @@ Production-oriented voice-agent application using FastAPI, LiveKit-ready room or
 ```mermaid
 flowchart LR
   Caller["Caller / PSTN / Browser"] --> LiveKit["LiveKit Room"]
-  LiveKit --> Agent["Python Agent A"]
+  LiveKit --> Agent["Python Asha agent"]
   Agent --> Tools["Booking Tools"]
   Tools --> DB[("Postgres or SQLite")]
   Agent --> LLM["OpenAI / Groq / OpenRouter"]
@@ -21,7 +21,7 @@ flowchart LR
 
 ## What Is Implemented
 
-- Conversational Agent A session flow with memory, intent detection, appointment collection, tool execution, and summary generation.
+- Conversational Asha session flow with memory, intent detection, appointment collection, tool execution, and summary generation.
 - Appointment tools: check availability, book, cancel, lookup, and reschedule with overlap prevention and phone/date validation.
 - Live monitoring WebSocket broadcasting transcripts, intent, agent state, tools, call status, transfer state, and summaries.
 - Watcher takeover and return-control workflow that pauses or resumes AI ownership of the conversation.
@@ -181,8 +181,8 @@ Check each provider dashboard before recording calls or running production traff
 
 Conversation:
 
-1. A call session creates a LiveKit-style room and starts Agent A.
-2. Agent A greets the caller, detects intent, collects booking fields, and updates monitoring state.
+1. A call session creates a LiveKit-style room and starts Asha.
+2. Asha greets the caller, detects intent, collects booking fields, and updates monitoring state.
 3. When fields are complete, it calls `check_availability` and then `book_appointment`.
 4. Transcript, state, tools, and collected fields stream to the dashboard in real time.
 
@@ -191,8 +191,8 @@ Monitoring and takeover:
 1. The dashboard subscribes to `/ws/calls/{call_id}`.
 2. Watchers see current speaker, intent, agent state, active tool, latency, participants, call timer, and activity events.
 3. The `Record` button captures browser microphone audio, sends it to Deepgram STT,
-   and plays Agent A responses through Deepgram TTS.
-4. Take Over pauses the AI and marks the watcher as active. Return Control resumes Agent A.
+   and plays Asha responses through Deepgram TTS.
+4. Take Over pauses the AI and marks the watcher as active. Return Control resumes Asha.
 
 Warm transfer:
 

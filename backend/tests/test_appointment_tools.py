@@ -22,6 +22,7 @@ def test_booking_prevents_overlap(db_session):
     availability = check_availability(db_session, starts_at)
 
     assert appointment.id
+    assert appointment.booking_code == f"BK-{appointment.id.split('-', 1)[0].upper()}"
     assert availability["available"] is False
 
 
